@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       ffmpeg_version:
-        description: "FFmpeg version (git tag without 'n', e.g. 7.1)"
+        description: "FFmpeg version"
         required: true
         default: "7.1"
   push:
@@ -26,6 +26,14 @@ jobs:
             build-essential pkg-config nasm yasm git curl xz-utils \
             libx264-dev libx265-dev libnuma-dev libvpx-dev libopus-dev \
             libmp3lame-dev libvorbis-dev libogg-dev libaom-dev
+
+      - name: Fix x265.pc for static linking
+        run: |
+          # Ubuntu's x265.pc lists -lgcc_s in Libs.private, which has no static
+          # version and breaks `pkg-config --static` checks under -static.
+          PC="$(pkg-config --variable=pcfiledir x265)/x265.pc"
+          sudo sed -i 's/-lgcc_s//g' "$PC"
+          pkg-config --static --libs x265
 
       - name: Download FFmpeg source
         run: |
@@ -55,6 +63,10 @@ jobs:
             --enable-libopus \
             --enable-libmp3lame \
             --enable-libvorbis
+
+      - name: Show config.log on failure
+        if: failure()
+        run: tail -n 80 ffmpeg-src/ffbuild/config.log || true
 
       - name: Build and install
         working-directory: ffmpeg-src
