@@ -1,0 +1,90 @@
+name: Build FFmpeg
+
+on:
+  workflow_dispatch:
+    inputs:
+      ffmpeg_version:
+        description: "FFmpeg version (git tag without 'n', e.g. 7.1)"
+        required: true
+        default: "7.1"
+  push:
+    tags:
+      - "v*"
+
+env:
+  FFMPEG_VERSION: ${{ github.event.inputs.ffmpeg_version || '7.1' }}
+  PREFIX: ${{ github.workspace }}/out
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config nasm yasm git curl xz-utils \
+            libx264-dev libx265-dev libnuma-dev libvpx-dev libopus-dev \
+            libmp3lame-dev libvorbis-dev libogg-dev libaom-dev
+
+      - name: Download FFmpeg source
+        run: |
+          curl -fsSL "https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.xz" -o ffmpeg.tar.xz
+          tar -xf ffmpeg.tar.xz
+          mv "ffmpeg-${FFMPEG_VERSION}" ffmpeg-src
+
+      - name: Configure
+        working-directory: ffmpeg-src
+        run: |
+          ./configure \
+            --prefix="$PREFIX" \
+            --pkg-config-flags="--static" \
+            --extra-cflags="-O2" \
+            --extra-ldflags="-static" \
+            --extra-libs="-lpthread -lm -lstdc++" \
+            --enable-static \
+            --disable-shared \
+            --disable-debug \
+            --disable-doc \
+            --enable-gpl \
+            --enable-version3 \
+            --enable-libx264 \
+            --enable-libx265 \
+            --enable-libvpx \
+            --enable-libaom \
+            --enable-libopus \
+            --enable-libmp3lame \
+            --enable-libvorbis
+
+      - name: Build and install
+        working-directory: ffmpeg-src
+        run: |
+          make -j"$(nproc)"
+          make install
+
+      - name: Verify binary is fully static
+        run: |
+          file "$PREFIX/bin/ffmpeg"
+          ldd "$PREFIX/bin/ffmpeg" 2>&1 | grep -q "not a dynamic executable"
+          "$PREFIX/bin/ffmpeg" -version | head -n 3
+          ls -lh "$PREFIX/bin" "$PREFIX/lib"/*.a
+
+      - name: Package
+        run: |
+          strip "$PREFIX/bin/"ffmpeg "$PREFIX/bin/"ffprobe
+          # Binaries (ffmpeg, ffprobe) + static libs (libav*.a, libsw*.a) + headers
+          tar -C "$PREFIX" -czf "ffmpeg-${FFMPEG_VERSION}-linux-x86_64-static.tar.gz" \
+            bin lib/*.a lib/pkgconfig include
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg-${{ env.FFMPEG_VERSION }}-linux-x86_64-static
+          path: ffmpeg-${{ env.FFMPEG_VERSION }}-linux-x86_64-static.tar.gz
+
+      - name: Create release (on tag)
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ffmpeg-${{ env.FFMPEG_VERSION }}-linux-x86_64-static.tar.gz
+          
