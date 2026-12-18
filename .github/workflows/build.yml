@@ -6,7 +6,7 @@ on:
       ffmpeg_version:
         description: "FFmpeg version"
         required: true
-        default: "7.1"
+        default: "9.1"
   push:
     tags:
       - "v*"
@@ -85,7 +85,8 @@ jobs:
         run: |
           strip "$PREFIX/bin/"ffmpeg "$PREFIX/bin/"ffprobe
           # Binaries (ffmpeg, ffprobe) + static libs (libav*.a, libsw*.a) + headers
-          tar -C "$PREFIX" -czf "ffmpeg-${FFMPEG_VERSION}-linux-x86_64-static.tar.gz" \
+          cd "$PREFIX"
+          tar -czf "$GITHUB_WORKSPACE/ffmpeg-${FFMPEG_VERSION}-linux-x86_64-static.tar.gz" \
             bin lib/*.a lib/pkgconfig include
 
       - name: Upload artifact
